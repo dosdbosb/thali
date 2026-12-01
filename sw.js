@@ -1,5 +1,5 @@
 // Thali offline cache. Bump VERSION whenever you change index.html so phones pick up the new copy.
-const VERSION = "thali-v2";
+const VERSION = "thali-v3";
 const SHELL = ["./", "./index.html", "./config.js", "./manifest.webmanifest",
   "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png", "./icons/maskable-512.png"];
 
@@ -18,9 +18,15 @@ self.addEventListener("fetch", e => {
   const sameOrigin = u.origin === self.location.origin;
   const font = u.hostname === "fonts.googleapis.com" || u.hostname === "fonts.gstatic.com";
   if (!sameOrigin && !font) return;
+  // The page and config.js: always ask the network first (skipping the browser's 10-minute cache), so edits show up straight away.
+  if (sameOrigin && u.pathname.endsWith("/config.js")) {
+    e.respondWith(fetch(e.request, {cache: "no-cache"}).then(r => { const c = r.clone(); caches.open(VERSION).then(x => x.put(e.request, c)); return r; })
+      .catch(() => caches.match(e.request)));
+    return;
+  }
   if (e.request.mode === "navigate") {
     // Network first for the page itself, so updates arrive; fall back to the cached copy offline.
-    e.respondWith(fetch(e.request).then(r => { const c = r.clone(); caches.open(VERSION).then(x => x.put("./index.html", c)); return r; })
+    e.respondWith(fetch(e.request, {cache: "no-cache"}).then(r => { const c = r.clone(); caches.open(VERSION).then(x => x.put("./index.html", c)); return r; })
       .catch(() => caches.match("./index.html")));
     return;
   }
