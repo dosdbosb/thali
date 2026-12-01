@@ -1,5 +1,4 @@
-// Paste your Google OAuth "Web application" client ID between the quotes (see README.md, step 3).
-// Leave it empty to use the app without sync; you can also paste it inside the app under Preferences.
+// Google OAuth client ID for Thali sync
 window.THALI_CONFIG = {
-  googleClientId: ""
+  googleClientId: "575683308535-h18bjft44904vsv94h6te412t114ghrs.apps.googleusercontent.com"
 };
