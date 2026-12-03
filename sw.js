@@ -1,5 +1,5 @@
 // Thali offline cache. Bump VERSION whenever you change index.html so phones pick up the new copy.
-const VERSION = "thali-v3";
+const VERSION = "thali-v4";
 const SHELL = ["./", "./index.html", "./config.js", "./manifest.webmanifest",
   "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png", "./icons/maskable-512.png"];
 
