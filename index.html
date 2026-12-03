@@ -98,6 +98,7 @@ table{width:100%;border-collapse:collapse;font-size:15px}td,th{padding:8px 6px;b
 .exi{border-bottom:1px solid var(--line);padding:6px 0}.exi summary{display:flex;justify-content:space-between;gap:10px;cursor:pointer;list-style:none;padding:4px 0}.exi summary::-webkit-details-marker{display:none}.exi summary small{display:block;color:var(--mut);font-size:13px}.exi p{margin:4px 0 6px;font-size:15px}.kc{white-space:nowrap;color:var(--mut);font-size:14px}
 .wrow{display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:10px 4px;font-weight:400}.wrow.tdy{background:var(--soft);border-radius:10px}
 .soon{color:light-dark(#9a6a00,#f2c14e);font-weight:600}.due{display:block;margin:-6px 0 14px;padding:10px 14px;border-radius:12px;background:light-dark(#fdecea,#3a1d1a);color:var(--chi);font-weight:600;text-decoration:none}
+.feel{align-self:center;font-size:15px;width:100%}.lvl{display:flex;gap:10px;align-items:center;margin:0 0 8px;font-size:14px;color:var(--mut)}.dots{display:flex;gap:4px;flex:none}.dots i{width:18px;height:8px;border-radius:4px;background:var(--line)}.dots i.on{background:var(--leaf)}
 .empty{padding:20px;border:2px dashed var(--line);border-radius:16px;color:var(--mut);text-align:center}
 @media(max-width:600px){table{font-size:14px}.bar h2{font-size:26px;width:100%}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:2px 0;padding-inline-start:8.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:8em;margin-inline-start:-8.5em;color:var(--mut);font-size:13px}.stack td:empty{display:none}.stack tfoot td:not(:empty)::before{content:attr(data-l)}}
 @media(prefers-reduced-motion:no-preference){.meal{transition:background .15s}.plate.flash{animation:fl .5s}@keyframes fl{from{background:#fff3cc}}}
@@ -533,7 +534,8 @@ const bodyKg=()=>{const w=+S.prefs.prof.w;return w>=30?w:70};
 function kneesOn(){const L=S.act.lim;if(L.knees!=="auto")return!!L.knees;const c=calc(S.prefs.prof);return bodyKg()>=100||(c&&c.bmi>=30)}
 function noJumpOn(){const L=S.act.lim,f=S.prefs.prof;if(L.noJump!=="auto")return!!L.noJump;const c=calc(f);return bodyKg()>=100||(c&&c.bmi>=30)}
 // which exercises are safe for your limits
-function allowed(id){const[, ,,fl]=EX[id],L=S.act.lim;
+function allowed(id,date){const[, ,,fl]=EX[id],L=S.act.lim;
+ if(date&&(fl.includes("l")||fl.includes("a"))&&armPause(date))return false;
  if(fl.includes("w")&&L.arm!=="full")return false;
  if(fl.includes("l")&&L.arm==="none")return false;
  if(fl.includes("a")&&L.arm==="none")return false;
@@ -541,25 +543,31 @@ function allowed(id){const[, ,,fl]=EX[id],L=S.act.lim;
  if(fl.includes("k")&&kneesOn())return false;
  if(fl.includes("f")&&!L.floorOk)return false;return true}
 const pickN=(arr,n,seed)=>{const a=arr.slice(),o=[];let x=seed;while(a.length&&o.length<n){x=(x*9301+49297)%233280;o.push(a.splice(x%a.length,1)[0])}return o};
-function level(date){const st=S.act.start||date;const d=Math.max(0,(parse(date)-parse(st))/864e5);return d<14?0:d<28?1:2}
+// difficulty follows your feedback: 3 "about right" (or 2 "too easy") sessions step up a level; "too hard" or a 10+ day gap steps down; a 2-week break eases you back in
+const FB={easy:"Too easy",ok:"About right",hard:"Too hard",arm:"My arm hurt"};
+function levelInfo(date){const L=S.act.log.filter(x=>x.wo&&x.date<date).sort((a,b)=>a.date.localeCompare(b.date));let lv=0,st=0,prev=null;
+ for(const x of L){if(prev&&(parse(x.date)-parse(prev))/864e5>10){lv=Math.max(0,lv-1);st=0}
+  const f=x.fb||"ok";if(f==="hard"){lv=Math.max(0,lv-1);st=0}else if(f!=="arm"){st+=f==="easy"?2:1;if(st>=3){if(lv<4)lv++;st=0}}prev=x.date}
+ let back=false;if(prev&&(parse(date)-parse(prev))/864e5>14&&lv>0){lv--;back=true}return{lv,st,back,n:L.length}}
+const armPause=date=>S.act.log.some(x=>x.wo&&x.fb==="arm"&&x.date<date&&x.date>=addD(date,-7));
 let WC={};
-function workout(date){if(WC[date])return WC[date];const dt=parse(date),di=(dt.getDay()+6)%7,goal=(calc(S.prefs.prof)||{goal:"maintain"}).goal,lv=level(date),kg=bodyKg(),seed=+date.replace(/-/g,"");
+function workout(date){if(WC[date])return WC[date];const dt=parse(date),di=(dt.getDay()+6)%7,goal=(calc(S.prefs.prof)||{goal:"maintain"}).goal,lv=levelInfo(date).lv,kg=bodyKg(),seed=+date.replace(/-/g,"");
  const str=S.act.sdays.includes(di),rest=di===6&&!str,items=[];
  const add=(id,dose,min)=>items.push({id,dose,min});
- if(rest){add("walkeasy",`${[15,20,25][lv]} minutes`,[15,20,25][lv]);for(const id of ["hipcirc","neck","hamstr","calfstr"].filter(allowed))add(id,"1 round",1.5);
+ if(rest){const rw=[15,18,20,22,25][lv];add("walkeasy",`${rw} minutes`,rw);for(const id of ["hipcirc","neck","hamstr","calfstr"].filter(k=>allowed(k,date)))add(id,"1 round",1.5);
   return fin("Active rest: easy walk + stretches")}
  add("march","Warm-up, 5 minutes",5);
- const base={lose:[20,30,40],maintain:[20,30,35],muscle:[15,20,25],gain:[15,20,20]}[goal]||[20,30,35];
+ const base={lose:[20,25,30,35,40],maintain:[20,25,30,32,35],muscle:[15,18,20,22,25],gain:[15,15,20,20,20]}[goal]||[20,25,30,32,35];
  const cm=str?Math.max(10,Math.round(base[lv]/2)):base[lv];
- const cardio=["walk","walk","steptouch","march","stairs"].filter(allowed);const cid=cardio[seed%cardio.length]||"walk";
+ const cardio=["walk","walk","steptouch","march","stairs"].filter(k=>allowed(k,date));const cid=cardio[seed%cardio.length]||"walk";
  add(cid,`${cm} minutes, comfortable but breathing harder`,cm);
- if(str){const sets=["2 sets of 8","2 sets of 10–12","3 sets of 10–12"][lv],hold=["2 × 15 seconds","2 × 20 seconds","3 × 30 seconds"][lv];
-  const lower=Object.keys(EX).filter(k=>EX[k][1]==="lower"&&allowed(k)),core=Object.keys(EX).filter(k=>EX[k][1]==="core"&&allowed(k)),upper=Object.keys(EX).filter(k=>EX[k][1]==="upper"&&allowed(k));
-  for(const id of pickN(lower,3,seed))add(id,id==="wallsit"?hold:sets+(["sideleg","kickback","hamcurl","stepup"].includes(id)?" each side":""),[5,6,7][lv]);
-  for(const id of pickN(core,1,seed+7))add(id,sets,[4,5,6][lv]);
-  if(S.act.lim.arm==="light"&&upper.length)for(const id of pickN(upper,2,seed+3))add(id,`${sets} with up to ${S.act.lim.kg} kg (start lighter)`,[4,5,6][lv]);
-  else if(S.act.lim.arm==="full"&&upper.length)for(const id of pickN(upper,2,seed+3))add(id,sets,[4,5,6][lv])}
- for(const id of ["hamstr","calfstr",S.act.lim.arm==="none"?"neck":"rolls"].filter(allowed))add(id,"Cool-down, 30 seconds each",1.5);
+ if(str){const sets=["2 sets of 8","2 sets of 10","2 sets of 12","3 sets of 10","3 sets of 12"][lv],hold=["2 × 15 seconds","2 × 20 seconds","2 × 30 seconds","3 × 30 seconds","3 × 40 seconds"][lv];
+  const lower=Object.keys(EX).filter(k=>EX[k][1]==="lower"&&allowed(k,date)),core=Object.keys(EX).filter(k=>EX[k][1]==="core"&&allowed(k,date)),upper=Object.keys(EX).filter(k=>EX[k][1]==="upper"&&allowed(k,date));
+  for(const id of pickN(lower,3,seed))add(id,id==="wallsit"?hold:sets+(["sideleg","kickback","hamcurl","stepup"].includes(id)?" each side":""),[5,5,6,7,7][lv]);
+  for(const id of pickN(core,1,seed+7))add(id,sets,[4,4,5,6,6][lv]);
+  if(S.act.lim.arm==="light"&&upper.length)for(const id of pickN(upper,2,seed+3))add(id,`${sets} with up to ${S.act.lim.kg} kg (start lighter)`,[4,4,5,6,6][lv]);
+  else if(S.act.lim.arm==="full"&&upper.length)for(const id of pickN(upper,2,seed+3))add(id,sets,[4,4,5,6,6][lv])}
+ for(const id of ["hamstr","calfstr",S.act.lim.arm==="none"||armPause(date)?"neck":"rolls"].filter(k=>allowed(k,date)))add(id,"Cool-down, 30 seconds each",1.5);
  return fin(str?`${EX[cid][0]} + ${S.act.lim.arm==="light"||S.act.lim.arm==="full"?"strength":"lower-body & core strength"}`:`${EX[cid][0]} ${cm} min`);
  function fin(title){const min=Math.round(items.reduce((a,x)=>a+x.min,0)),kcal=Math.round(items.reduce((a,x)=>a+kcalOf(EX[x.id][2],x.min,kg),0));return WC[date]={date,title,items,min,kcal,str,cmin:items.filter(x=>EX[x.id][1]==="cardio").reduce((a,x)=>a+x.min,0)}}}
 const logOn=date=>S.act.log.filter(x=>x.date===date);
@@ -572,9 +580,9 @@ function woHTML(w,full){const kg=bodyKg(),done=doneOn(w.date),L=S.act.lim,isToda
  return `${w.items.map(x=>`<details class="exi"><summary><span><b>${EX[x.id][0]}</b><small>${esc(x.dose)}</small></span><span class="kc">~${Math.round(kcalOf(EX[x.id][2],x.min,kg))} kcal</span></summary><p>${EX[x.id][4]}</p></details>`).join("")}
  <div class="row" style="margin-top:8px"><span>About ${w.min} minutes</span><b>~${w.kcal} kcal at ${Math.round(kg)} kg</b></div>
  ${dayBonus(Math.round((parse(w.date)-parse(wk))/864e5))?`<p class="note" style="margin:4px 0 0;color:var(--leaf)">Your meals that day get about ${dayBonus(Math.round((parse(w.date)-parse(wk))/864e5))} extra kcal for this (half the estimate, since these run high).</p>`:""}
- ${w.str?`<p class="note" style="margin:4px 0 0">Strength day: aim for a protein-rich meal within a couple of hours, for example dal, paneer, eggs, curd or roasted chana.</p>`:""}
- <div class="bar" style="margin:10px 0 0">${done?`<button data-act="woundo" data-date="${w.date}">Done ✓ · undo</button>`:`<button class="pri" data-act="wodone" data-date="${w.date}">${isToday||w.date<today?"Mark done":"Mark done (early)"}</button>`}</div>
- ${full?`<p class="note">Stop any exercise that causes pain in your arm, and stop straight away if you get chest pain, dizziness or unusual breathlessness. Increase slowly: the plan gets longer every two weeks from your start date. ${L.arm!=="full"?"Nothing here puts weight through your arms.":""}</p>`:""}`}
+ ${armPause(w.date)?`<p class="note lo" style="margin:4px 0 0">Arm exercises are paused for a week after you reported arm pain. If the pain is sharp, lasts more than a few days, or comes with swelling, see your orthopaedic doctor.</p>`:""}${w.str?`<p class="note" style="margin:4px 0 0">Strength day: aim for a protein-rich meal within a couple of hours, for example dal, paneer, eggs, curd or roasted chana.</p>`:""}
+ <div class="bar" style="margin:10px 0 0">${done?(()=>{const e=S.act.log.find(x=>x.date===w.date&&x.wo);return `<span class="feel">${e.fb?`Done ✓ · felt <b>${FB[e.fb].toLowerCase()}</b>`:"Done ✓ · how did it feel?"}</span><span class="chips">${Object.keys(FB).map(f=>`<button class="chip" aria-pressed="${e.fb===f}" data-act="fb" data-f="${f}" data-date="${w.date}">${FB[f]}</button>`).join("")}</span><button data-act="woundo" data-date="${w.date}">Undo</button>`})():`<button class="pri" data-act="wodone" data-date="${w.date}">${isToday||w.date<today?"Mark done":"Mark done (early)"}</button>`}</div>
+ ${full?`<p class="note">Stop any exercise that causes pain in your arm, and stop straight away if you get chest pain, dizziness or unusual breathlessness. The plan steps up after sessions that feel about right, and eases off after a hard one or a break. ${L.arm!=="full"?"Nothing here puts weight through your arms.":""}</p>`:""}`}
 function openWorkout(date){pk=null;const w=workout(date);$("#dlg").innerHTML=`<div class="dh"><div><h3 id="dt">${DN[(parse(date).getDay()+6)%7]} workout</h3><p class="note" style="margin:4px 0 0">${esc(w.title)}</p></div><button data-act="close" aria-label="Close" style="flex:none">✕</button></div><div class="scrl">${woHTML(w,1)}</div>`;$("#ov").classList.add("on");$("#dlg").querySelector("[data-act=close]").focus()}
 const CHK=[["Orthopaedic follow-up (arm)",6],["Blood tests (sugar, cholesterol)",12],["Blood pressure check",12],["Dental check-up",6],["Eye test",24]];
 function due(c){if(!c.last)return{t:"Add the date you last had it",cls:"",d:null};const n=new Date(parse(c.last));n.setMonth(n.getMonth()+(+c.every||12));const nd=iso(n),days=Math.round((n-parse(today))/864e5);
@@ -583,7 +591,7 @@ function vActivity(){const A=S.act,L=A.lim,end=addD(wk,6),tw=workout(today),wl=A
  const mod=wl.reduce((a,x)=>a+(x.kind==="str"?0:x.wo?(x.cmin||0):x.min),0),strN=wl.filter(x=>x.kind==="str"||(x.wo&&x.str)).length;
  const skipped=Object.keys(EX).filter(k=>!allowed(k)).map(k=>EX[k][0]);
  return `<div class="bar"><h2>Activity</h2></div><div class="cols">
- <div class="box"><h3>Today: ${esc(tw.title)}</h3>${woHTML(tw,1)}</div>
+ <div class="box"><h3>Today: ${esc(tw.title)}</h3>${(()=>{const li=levelInfo(addD(today,1));return `<div class="lvl"><div class="dots">${[0,1,2,3,4].map(i=>`<i class="${i<=li.lv?"on":""}"></i>`).join("")}</div><span>Level ${li.lv+1} of 5 · ${li.lv===4?"top level":`${3-li.st} more “About right” to step up (“Too easy” counts double)`}${li.back?" · eased back after a break":""}</span></div>`})()}${woHTML(tw,1)}</div>
  <div class="box"><h3>This week</h3>${[...Array(7)].map((_,i)=>{const ds=addD(wk,i),w=workout(ds),dn=doneOn(ds);return `<button class="wrow ${ds===today?"tdy":""}" data-act="wo" data-date="${ds}"><span><b>${DN[i]}</b> ${esc(w.title)}</span><span>${dn?`<b style="color:var(--leaf)">Done ✓</b>`:`${w.min} min`}</span></button>`}).join("")}
  <div class="row" style="margin-top:10px"><span>Moderate activity this week</span><b>${mod} of 150 min</b><div class="hb"><i style="width:${Math.min(100,mod/1.5)}%"></i></div></div>
  <div class="row"><span>Strength sessions</span><b>${strN} of 2+</b><div class="hb"><i style="width:${Math.min(100,strN*50)}%"></i></div></div>
@@ -595,7 +603,7 @@ function vActivity(){const A=S.act,L=A.lim,end=addD(wk,6),tw=workout(today),wl=A
  ${L.arm==="light"?`<label style="margin-top:8px;max-width:200px">Heaviest dumbbell (kg)<input type="number" min="0.5" max="20" step="0.5" data-lim="kg" value="${L.kg}"></label>`:""}
  <div class="chips" style="margin-top:10px"><button class="chip" aria-pressed="${noJumpOn()}" data-act="limj">No jumping or high impact${L.noJump==="auto"?" (auto)":""}</button><button class="chip" aria-pressed="${kneesOn()}" data-act="limk">Go easy on my knees${L.knees==="auto"?" (auto)":""}</button><button class="chip" aria-pressed="${!L.floorOk}" data-act="limf">Avoid getting down to the floor</button></div>
  <h3 style="margin-top:14px;font-size:18px">Strength days</h3><div class="chips">${DN.map((d,i)=>`<button class="chip" aria-pressed="${A.sdays.includes(i)}" data-act="sday" data-v="${i}">${d}</button>`).join("")}</div>
- <label style="margin-top:12px;max-width:220px">Started on<input type="date" data-act2="start" value="${A.start||""}"></label>
+ 
  <p class="note">Left out for you: ${skipped.length?esc(skipped.join(", ")):"nothing"}. “Avoid the floor” is on because getting up from the floor usually means pushing through your arms. Please check these limits with your orthopaedic doctor or physio, and change them as you heal.</p></div>
  <div class="box" style="grid-column:1/-1"><h3>Check-up reminders</h3>${S.checks.length?S.checks.map(c=>{const u=due(c);return `<div class="gi"><span class="n"><b>${esc(c.name)}</b><small style="display:block" class="${u.cls}">${u.t} · every ${c.every} month${c.every>1?"s":""}</small></span><input type="date" aria-label="Last done" data-chk="${c.id}" value="${c.last||""}" style="max-width:170px"><button data-act="chkdone" data-id="${c.id}">Done today</button><button data-act="chkdel" data-id="${c.id}" aria-label="Remove">✕</button></div>`}).join(""):`<p class="note" style="margin-top:0">No reminders yet.</p>`}
  <form class="form" id="cf2" style="margin-top:10px"><label>Check-up<input name="name" required maxlength="60" placeholder="e.g. Physio review"></label><label>Every (months)<input name="every" type="number" min="1" max="120" required></label><label>Last done<input name="last" type="date"></label><button class="pri">Add</button></form>
@@ -634,6 +642,7 @@ document.addEventListener("click",e=>{const b=e.target.closest("[data-act]");if(
  if(a==="pick")return openPick(b.dataset.k);
  if(a==="open")return openDetail(b.dataset.id,b.dataset.k);
  if(a==="wo")return openWorkout(b.dataset.date);
+ if(a==="fb"){const e=S.act.log.find(x=>x.date===b.dataset.date&&x.wo);if(e){e.fb=e.fb===b.dataset.f?undefined:b.dataset.f;touch();render();if($("#ov").classList.contains("on"))openWorkout(b.dataset.date)}return}
  if(a==="wodone"||a==="woundo"){const dt=b.dataset.date;if(a==="wodone"){const w=workout(dt);if(!S.act.start)S.act.start=dt;S.act.log.push({id:"a"+Date.now().toString(36),date:dt,wo:1,str:w.str,name:w.title,min:w.min,cmin:w.cmin,kcal:w.kcal})}
   else{S.act.log.filter(x=>x.date===dt&&x.wo).forEach(x=>(S.removed=S.removed||[]).push("a:"+x.id));S.act.log=S.act.log.filter(x=>!(x.date===dt&&x.wo))}
   touch();render();if($("#ov").classList.contains("on"))openWorkout(dt);return}
